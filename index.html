@@ -18,6 +18,7 @@
     <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h13"></path><path d="m13 6 6 6-6 6"></path></symbol>
     <symbol id="i-external" viewBox="0 0 24 24"><path d="M14 4h6v6"></path><path d="M20 4 10 14"></path><path d="M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"></path></symbol>
     <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4"></path><path d="m7 9 5-5 5 5"></path><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"></path></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v12"></path><path d="m7 11 5 5 5-5"></path><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"></path></symbol>
     <symbol id="i-refresh" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></symbol>
     <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12"></path><path d="M18 6 6 18"></path></symbol>
     <symbol id="i-mail" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"></rect><path d="m3.5 6.5 8.5 6 8.5-6"></path></symbol>
@@ -36,9 +37,13 @@
         <span class="brand-name">题名镜</span>
       </a>
       <div class="top-actions">
-        <button class="status-btn" id="easyScholarStatus" type="button" aria-label="EasyScholar 设置" title="EasyScholar 设置">
+        <button class="status-btn" id="easyScholarStatus" type="button" aria-label="easyScholar 设置" title="easyScholar 设置">
           <span class="status-dot" aria-hidden="true"></span>
-          <span>EasyScholar</span>
+          <span>easyScholar</span>
+        </button>
+        <button class="icon-text-btn is-empty" id="risBtn" type="button" aria-label="暂无可下载的文献" title="暂无可下载的文献">
+          <svg class="icon" aria-hidden="true"><use href="#i-download"></use></svg>
+          <span>RIS</span>
         </button>
         <button class="icon-text-btn" id="importBtn" type="button" aria-label="导入 Web of Science 文件">
           <svg class="icon" aria-hidden="true"><use href="#i-upload"></use></svg>
@@ -138,12 +143,12 @@
 
   <footer class="site-footer">
     <div class="footer-inner">
-      <span class="footer-copy">Copyright © 2026 Title Lens Authors</span>
+      <span class="footer-copy">Copyright © 2026 Title Lens Authors.</span>
       <div class="footer-actions">
+        <button class="footer-link" id="privacyBtn" type="button">隐私</button>
         <a class="footer-github" href="https://github.com/Fuxfantx/Lens" target="_blank" rel="noopener noreferrer" aria-label="GitHub 项目主页" title="GitHub 项目主页">
           <svg class="icon" aria-hidden="true"><use href="#i-github"></use></svg>
         </a>
-        <button class="footer-link" id="privacyBtn" type="button">隐私</button>
         <button class="footer-link" id="footerAboutBtn" type="button">说明</button>
       </div>
     </div>
@@ -170,7 +175,7 @@
 
   <dialog class="modal" id="settingsDialog" aria-labelledby="settingsTitle">
     <div class="modal-head">
-      <h2 id="settingsTitle">EasyScholar</h2>
+      <h2 id="settingsTitle">easyScholar</h2>
       <button class="icon-btn" type="button" data-close-dialog aria-label="关闭">
         <svg class="icon" aria-hidden="true"><use href="#i-close"></use></svg>
       </button>
@@ -184,8 +189,10 @@
       </div>
       <div class="key-status" id="keyStatus" role="status" hidden></div>
       <div class="key-actions">
-        <button class="text-action" id="clearKeyBtn" type="button">清除</button>
-        <a class="text-action" href="https://www.easyscholar.cc/console/user/open" target="_blank" rel="noopener noreferrer">获取 Key</a>
+        <span class="key-links">
+          <button class="text-action" id="clearKeyBtn" type="button">清除</button>
+          <a class="text-action" href="https://www.easyscholar.cc/console/user/open" target="_blank" rel="noopener noreferrer">获取 Key</a>
+        </span>
         <label class="key-option">
           <input id="hoverPrefetchToggle" type="checkbox" checked>
           <span>悬停预加载</span>
@@ -204,7 +211,7 @@
     </div>
     <div class="modal-body prose">
       <p>题名镜用于按标题查找论文，整理作者、发表日期和开放获取信息。结果来自公开数据源，可能不完整或有误差。</p>
-      <p>期刊指标需要你自己的 easyScholar Key。SJR 数据首次加载约 11 MB，只缓存在本机。WoS 文件不会上传。</p>
+      <p>easyScholar 指标需要你自己的 Key；SJR 数据首次加载约 11 MB，只缓存在本机。WoS 文件不会上传。</p>
     </div>
   </dialog>
 
@@ -233,7 +240,7 @@
         <li>easyScholar Key：以加密形式保存在浏览器的 localStorage，解密密钥保存在 IndexedDB。保存后页面不会再次显示 Key。</li>
         <li>悬停预加载开关：仅将开关状态保存在 localStorage。</li>
         <li>SCImago 数据：可能缓存在浏览器的 IndexedDB 中，用于避免重复下载。</li>
-        <li>当前检索、筛选和排序状态只保存在页面内存中；刷新后重新检索。</li>
+        <li>当前检索词和选中条目会写入地址栏（<code>q</code>、<code>kind</code>、<code>item</code>），便于刷新或分享；筛选和排序状态只保存在页面内存中。</li>
       </ul>
       <p>清除站点数据会一并删除本机保存的 Key、开关状态和缓存。</p>
       <h3>安全边界</h3>

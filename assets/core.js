@@ -152,11 +152,14 @@
     return /^10\.\d{4,9}\/\S+$/i.test(candidate) ? normalizeDoi(candidate) : "";
   }
 
+  let numberFormatter = null;
+
   function formatNumber(value) {
     const n = Number(value);
     if (!Number.isFinite(n)) return "—";
     try {
-      return new Intl.NumberFormat("zh-CN").format(n);
+      if (!numberFormatter) numberFormatter = new Intl.NumberFormat("zh-CN");
+      return numberFormatter.format(n);
     } catch (_) {
       return String(n);
     }
@@ -427,7 +430,7 @@
     return { found: false };
   }
 
-  async function fetchEasyScholarRank(publicationName, secretKey, options) {
+  async function easyScholarFetchRank(publicationName, secretKey, options) {
     const name = String(publicationName || "").trim();
     const key = String(secretKey || "").trim();
     if (!name || !key) throw makeError("缺少 easyScholar 期刊名或 Key。", "config");
@@ -452,7 +455,7 @@
     });
     const data = await fetchJson(
       "https://www.ebi.ac.uk/europepmc/webservices/rest/search?" + params.toString(),
-      Object.assign({}, options, { timeout: (options && options.timeout) || 45000 })
+      Object.assign({}, options, { timeout: (options && options.timeout) || 20000 })
     );
     const results = data && data.resultList && data.resultList.result;
     const item = Array.isArray(results) && results.length ? results[0] : null;
@@ -666,9 +669,9 @@
       dateInfoFromParts(item.published && item.published["date-parts"] && item.published["date-parts"][0]);
 
     const candidates = [];
-    if (issued) candidates.push({ info: issued, priority: 2, kind: "issued", label: "题录日期" });
-    if (print) candidates.push({ info: print, priority: 1, kind: "print", label: "纸刊出版" });
-    if (online) candidates.push({ info: online, priority: 0, kind: "online", label: "在线发表" });
+    if (issued) candidates.push({ info: issued, priority: 2, kind: "issued" });
+    if (print) candidates.push({ info: print, priority: 1, kind: "print" });
+    if (online) candidates.push({ info: online, priority: 0, kind: "online" });
     const primary = pickDateCandidate(candidates);
 
     return {
@@ -677,7 +680,6 @@
         precision: primary.info.precision,
         year: primary.info.year,
         kind: primary.kind,
-        label: primary.label,
       } : null,
       online: online ? { iso: online.iso, precision: online.precision } : null,
       print: print ? { iso: print.iso, precision: print.precision } : null,
@@ -711,18 +713,14 @@
       if (/(online|manuscript|revision|revised|received|published)/.test(text)) return;
       const info = parsePublicationDate(assertion.value);
       if (!info) return;
-      candidates.push({
-        date: info.iso,
-        precision: info.precision,
-        label: String(assertion.label || assertion.name || "Accepted"),
-      });
+      candidates.push({ date: info.iso, precision: info.precision });
     });
     if (!candidates.length) return null;
     candidates.sort(function (a, b) {
       if (a.date !== b.date) return b.date.localeCompare(a.date);
       return b.precision - a.precision;
     });
-    return candidates[0];
+    return candidates[0].date;
   }
 
   const acceptanceCache = new Map();
@@ -742,7 +740,7 @@
     });
     const data = await fetchJson(CROSSREF_API + "?" + params.toString(), {
       signal: opts.signal,
-      timeout: 16000,
+      timeout: 12000,
     });
     const items = (data && data.message && data.message.items) || [];
     const match = items.find(function (item) { return doiKey(item.DOI) === key; }) || null;
@@ -767,11 +765,9 @@
         name: name,
         given: given,
         family: family,
-        position: author.sequence === "first" || index === 0 ? "first" : "additional",
         isFirst: index === 0,
         isCorresponding: false,
         affiliations: Array.from(new Set(affiliations)),
-        countries: [],
         orcid: String(author.ORCID || "").replace(/^https?:\/\/orcid\.org\//i, "").trim(),
         email: "",
       };
@@ -794,7 +790,6 @@
       precision: 1,
       year: year,
       kind: "year",
-      label: "出版年份",
     } : null);
     return {
       id: doi ? "doi:" + doiKey(doi) : "crossref:" + normalizeText(title).slice(0, 100) + ":" + (year || ""),
@@ -839,13 +834,19 @@
       rows: "32",
       select: select,
     });
-    const data = await fetchJson(CROSSREF_API + "?" + params.toString(), { signal: signal });
+    const data = await fetchJson(CROSSREF_API + "?" + params.toString(), {
+      signal: signal,
+      timeout: 14000,
+    });
     const items = (data && data.message && data.message.items) || [];
     return items.map(normalizeCrossrefItem).filter(Boolean);
   }
 
   async function fetchCrossrefDoi(doi, signal) {
-    const data = await fetchJson(CROSSREF_API + "/" + encodeURIComponent(doi), { signal: signal });
+    const data = await fetchJson(CROSSREF_API + "/" + encodeURIComponent(doi), {
+      signal: signal,
+      timeout: 12000,
+    });
     return normalizeCrossrefItem(data && data.message);
   }
 
@@ -893,21 +894,13 @@
           if (label && !affiliations.includes(label)) affiliations.push(label);
         });
       }
-      const countries = Array.from(new Set(
-        (Array.isArray(authorship.countries) ? authorship.countries : [])
-          .concat(institutions.map(function (inst) { return inst.country_code; }))
-          .filter(Boolean),
-      ));
       return {
         name: name,
         given: given,
         family: family,
-        position: authorship.author_position === "first" || index === 0 ? "first" : "additional",
         isFirst: index === 0,
         isCorresponding: authorship.is_corresponding === true,
         affiliations: affiliations.slice(0, 4),
-        rawAffiliations: rawAffiliations.slice(0, 2),
-        countries: countries,
         orcid: String(author.orcid || "").replace(/^https?:\/\/orcid\.org\//i, "").trim(),
         email: "",
       };
@@ -927,12 +920,7 @@
     const biblio = work.biblio || {};
     const pages = [biblio.first_page, biblio.last_page].filter(Boolean).join("-");
     const topics = Array.isArray(work.topics) ? work.topics.slice(0, 5).map(function (topic) {
-      return {
-        name: String(topic.display_name || "").trim(),
-        subfield: String((topic.subfield && topic.subfield.display_name) || "").trim(),
-        field: String((topic.field && topic.field.display_name) || "").trim(),
-        domain: String((topic.domain && topic.domain.display_name) || "").trim(),
-      };
+      return { name: String(topic.display_name || "").trim() };
     }).filter(function (topic) { return topic.name; }) : [];
     const keywords = Array.isArray(work.keywords)
       ? work.keywords.map(function (keyword) { return String(keyword.display_name || "").trim(); }).filter(Boolean).slice(0, 8)
@@ -985,13 +973,16 @@
     };
   }
 
-  async function fetchOpenAlexTitleSearch(query, signal) {
+  async function fetchOpenAlexTitleSearch(query, signal, timeout) {
     const params = new URLSearchParams({
       filter: "title.search:" + query,
       "per-page": "24",
       select: OAI_SELECT,
     });
-    const data = await fetchJson(OPENALEX_API + "?" + params.toString(), { signal: signal, timeout: 14000 });
+    const data = await fetchJson(OPENALEX_API + "?" + params.toString(), {
+      signal: signal,
+      timeout: timeout || 10000,
+    });
     return ((data && data.results) || []).map(normalizeOpenAlexWork).filter(Boolean);
   }
 
@@ -1004,7 +995,10 @@
       "per-page": "25",
       select: OAI_SELECT,
     });
-    const data = await fetchJson(OPENALEX_API + "?" + params.toString(), { signal: signal, timeout: 26000 });
+    const data = await fetchJson(OPENALEX_API + "?" + params.toString(), {
+      signal: signal,
+      timeout: 12000,
+    });
     return ((data && data.results) || []).map(normalizeOpenAlexWork).filter(Boolean);
   }
 
@@ -1114,7 +1108,8 @@
     const groups = new Map();
     (items || []).forEach(function (item) {
       if (!item || !item.title) return;
-      const key = normalizeText(item.title);
+      const doi = doiKey(item.doi);
+      const key = doi ? "doi:" + doi : "title:" + normalizeText(item.title);
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(item);
     });
@@ -1169,7 +1164,10 @@
     });
     let firstError = null;
     try {
-      const data = await fetchJson(OPENALEX_API + "?" + params.toString(), { signal: signal, timeout: 14000 });
+      const data = await fetchJson(OPENALEX_API + "?" + params.toString(), {
+        signal: signal,
+        timeout: 8000,
+      });
       const results = ((data && data.results) || []).map(normalizeOpenAlexWork).filter(Boolean);
       if (results.length) return results;
     } catch (error) {
@@ -1177,7 +1175,7 @@
       firstError = error;
     }
     try {
-      return await fetchOpenAlexTitleSearch(query, signal);
+      return await fetchOpenAlexTitleSearch(query, signal, 8000);
     } catch (error) {
       if (error && error.code === "aborted") throw error;
       if (firstError) throw makeError("OpenAlex 检索请求失败。", "network", firstError);
@@ -1187,32 +1185,27 @@
 
   async function enrichWithOpenAlex(items, signal) {
     const dois = items.map(function (item) { return item.doi; }).filter(Boolean);
-    if (!dois.length) return { items: items, count: 0 };
+    if (!dois.length) return items;
     let enriched = [];
     try {
       enriched = await fetchOpenAlexDoiBatch(dois, signal);
     } catch (error) {
       if (error && error.code === "aborted") throw error;
-      return { items: items, count: 0, failed: true };
+      return items;
     }
-    if (!enriched.length) return { items: items, count: 0, failed: true };
+    if (!enriched.length) return items;
     const map = new Map();
     enriched.forEach(function (item) { if (item.doi) map.set(doiKey(item.doi), item); });
-    let count = 0;
-    const merged = items.map(function (item) {
+    return items.map(function (item) {
       const match = item.doi && map.get(doiKey(item.doi));
-      if (!match) return item;
-      count += 1;
-      return mergeTwoItems(item, match);
+      return match ? mergeTwoItems(item, match) : item;
     });
-    return { items: merged, count: count, failed: false };
   }
 
   async function searchKeyword(query, options) {
     const opts = options || {};
     const trimmed = String(query == null ? "" : query).trim();
     if (!trimmed) return { results: [], meta: { query: "", keyword: true } };
-    const started = Date.now();
     const params = new URLSearchParams({
       search: trimmed,
       "per-page": "30",
@@ -1229,22 +1222,19 @@
     });
     return {
       results: results,
-      meta: { query: trimmed, keyword: true, elapsedMs: Date.now() - started },
+      meta: { query: trimmed, keyword: true },
     };
   }
 
   async function searchOnline(query, options) {
     const opts = options || {};
     const signal = opts.signal;
-    const started = Date.now();
     const trimmed = String(query == null ? "" : query).trim();
     if (!trimmed) throw makeError("请输入论文标题。", "empty");
     const directDoi = detectDoi(trimmed);
 
     let crossrefItems = [];
     let crossrefError = null;
-    let openAlexFallback = false;
-    let openAlexTried = false;
     let openAlexError = null;
 
     if (directDoi) {
@@ -1270,13 +1260,9 @@
     }, 0);
 
     if (!directDoi && (candidates.length < 4 || bestCrossref < 0.90)) {
-      openAlexTried = true;
       try {
         const fallback = await openAlexFallbackSearch(trimmed, signal);
-        if (fallback.length) {
-          openAlexFallback = true;
-          candidates = mergeCandidates([candidates, fallback]);
-        }
+        if (fallback.length) candidates = mergeCandidates([candidates, fallback]);
       } catch (error) {
         if (error && error.code === "aborted") throw error;
         openAlexError = error;
@@ -1284,13 +1270,9 @@
     }
 
     if (!candidates.length && directDoi) {
-      openAlexTried = true;
       try {
         const direct = await fetchOpenAlexDoiBatch([directDoi], signal);
-        if (direct.length) {
-          candidates = direct;
-          openAlexFallback = true;
-        }
+        if (direct.length) candidates = direct;
       } catch (error) {
         if (error && error.code === "aborted") throw error;
         openAlexError = error;
@@ -1298,7 +1280,7 @@
     }
 
     if (!candidates.length) {
-      if (crossrefError && (!openAlexTried || openAlexError)) {
+      if (crossrefError && openAlexError) {
         throw makeError(
           "在线题录接口暂时不可用。请检查网络后重试，或导入 WoS 导出文件继续。",
           "network",
@@ -1307,15 +1289,7 @@
       }
       return {
         results: [],
-        meta: {
-          query: trimmed,
-          directDoi: directDoi,
-          crossrefCount: crossrefItems.length,
-          openAlexFallback: openAlexFallback,
-          enriched: 0,
-          lowConfidence: true,
-          elapsedMs: Date.now() - started,
-        },
+        meta: { query: trimmed, lowConfidence: true },
       };
     }
 
@@ -1341,15 +1315,16 @@
     let shortlist = candidates.filter(function (item) { return (item.matchScore || 0) >= threshold; }).slice(0, 16);
     if (!shortlist.length) shortlist = candidates.slice(0, 8);
 
-    const enrichment = await enrichWithOpenAlex(shortlist, signal);
-    let results = collapseExactDuplicates(enrichment.items);
+    const enrichedItems = await enrichWithOpenAlex(shortlist, signal);
+    let results = collapseExactDuplicates(enrichedItems);
 
+    results.forEach(function (item) {
+      item.matchScore = directDoi
+        ? (doiKey(item.doi) === doiKey(directDoi) ? 1 : 0.2)
+        : scoreTitle(trimmed, item.title);
+    });
     results.sort(function (a, b) {
-      const scoreA = directDoi ? (doiKey(a.doi) === doiKey(directDoi) ? 1 : 0.2) : scoreTitle(trimmed, a.title);
-      const scoreB = directDoi ? (doiKey(b.doi) === doiKey(directDoi) ? 1 : 0.2) : scoreTitle(trimmed, b.title);
-      a.matchScore = scoreA;
-      b.matchScore = scoreB;
-      return scoreB - scoreA ||
+      return (b.matchScore || 0) - (a.matchScore || 0) ||
         (Number(b.cited) || 0) - (Number(a.cited) || 0) ||
         (Number(b.year) || 0) - (Number(a.year) || 0);
     });
@@ -1357,16 +1332,7 @@
     const lowConfidence = !directDoi && results.length > 0 && (results[0].matchScore || 0) < 0.52;
     return {
       results: results,
-      meta: {
-        query: trimmed,
-        directDoi: directDoi,
-        crossrefCount: crossrefItems.length,
-        openAlexFallback: openAlexFallback,
-        enriched: enrichment.count || 0,
-        enrichmentFailed: !!enrichment.failed,
-        lowConfidence: lowConfidence,
-        elapsedMs: Date.now() - started,
-      },
+      meta: { query: trimmed, lowConfidence: lowConfidence },
     };
   }
 
@@ -1426,23 +1392,35 @@
       raw: raw,
       given: match ? match[2].trim() : "",
       family: wosFamilyName(raw),
-      position: index === 0 ? "first" : "additional",
       isFirst: index === 0,
       isCorresponding: false,
       affiliations: [],
-      countries: [],
       orcid: "",
       email: "",
     };
   }
 
   function authorNameMatches(text, author) {
-    const haystack = normalizeText(text);
-    if (!haystack) return false;
-    const candidates = [author.raw, author.name, author.family]
-      .map(normalizeText)
-      .filter(function (value) { return value && value.length >= 2; });
-    return candidates.some(function (candidate) { return haystack.includes(candidate); });
+    const haystack = " " + normalizeText(text) + " ";
+    if (!haystack.trim()) return false;
+    const candidates = [normalizeText(author.raw), normalizeText(author.name)];
+    const family = normalizeText(author.family);
+    const initials = String(author.given || "")
+      .split(/[\s.-]+/)
+      .filter(Boolean)
+      .map(function (part) { return part.charAt(0); })
+      .join(" ");
+    if (family && initials) {
+      candidates.push(
+        normalizeText(family + " " + initials),
+        normalizeText(family + " " + initials.replace(/\s+/g, "")),
+      );
+    }
+    return candidates
+      .filter(function (value) { return value && value.length >= 2; })
+      .some(function (candidate) {
+        return haystack.includes(" " + candidate + " ");
+      });
   }
 
   function parseWosRecord(fields) {
@@ -1487,7 +1465,7 @@
     bracketGroups.forEach(function (group) {
       group.names.forEach(function (name) {
         authors.forEach(function (author) {
-          if (authorNameMatches(name, author) || normalizeText(name) === normalizeText(author.raw)) {
+          if (authorNameMatches(name, author)) {
             if (!author.affiliations.includes(group.affiliation)) author.affiliations.push(group.affiliation);
           }
         });
@@ -1551,16 +1529,15 @@
     const wosEa = parsePublicationDate(wosFirst(fields, "EA"));
     const wosPd = parsePublicationDate(wosFirst(fields, "PD"));
     const dateCandidates = [];
-    if (wosDa) dateCandidates.push({ info: wosDa, priority: 0, kind: "wos", label: "WoS 出版日期" });
-    if (wosEa) dateCandidates.push({ info: wosEa, priority: 1, kind: "early-access", label: "早期访问" });
-    if (wosPd) dateCandidates.push({ info: wosPd, priority: 2, kind: "wos", label: "WoS 出版日期" });
+    if (wosDa) dateCandidates.push({ info: wosDa, priority: 0, kind: "wos" });
+    if (wosEa) dateCandidates.push({ info: wosEa, priority: 1, kind: "early-access" });
+    if (wosPd) dateCandidates.push({ info: wosPd, priority: 2, kind: "wos" });
     let primaryDate = pickDateCandidate(dateCandidates);
     if (!primaryDate && publicationYear) {
       primaryDate = {
         info: makeDateInfo(publicationYear, null, null),
         priority: 3,
         kind: "year",
-        label: "出版年份",
       };
     }
     const year = primaryDate ? primaryDate.info.year : publicationYear;
@@ -1744,7 +1721,7 @@
     citationText: citationText,
     fetchAcceptanceDate: fetchAcceptanceDate,
     fetchDoajJournal: fetchDoajJournal,
-    fetchEasyScholarRank: fetchEasyScholarRank,
+    easyScholarFetchRank: easyScholarFetchRank,
     fetchEuropePmc: fetchEuropePmc,
     fetchWikidata: fetchWikidata,
     parseWosText: parseWosText,

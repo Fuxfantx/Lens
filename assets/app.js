@@ -14,6 +14,7 @@
 
   const MAX_RENDERED_RESULTS = 120;
   const MAX_IMPORT_BYTES = 25 * 1024 * 1024;
+  const DEFAULT_TITLE = "题名镜 · 论文检索";
   const CREDENTIAL_KEY = "tl.credential.v1";
   const CREDENTIAL_DB = "tl-secure";
   const CREDENTIAL_STORE = "keys";
@@ -39,6 +40,16 @@
     "editorial material": "社论",
     letter: "通信",
     "meeting-abstract": "会议摘要",
+  };
+  const RIS_TYPES = {
+    journal: "JOUR",
+    conference: "CONF",
+    chapter: "CHAP",
+    book: "BOOK",
+    thesis: "THES",
+    report: "RPRT",
+    dataset: "DATA",
+    preprint: "GEN",
   };
   const ES_METRIC_LABELS = {
     sci: "JCR 分区",
@@ -101,9 +112,6 @@
     easyScholarController: null,
     easyScholarCache: new Map(),
     easyScholarHoverPrefetch: true,
-    detailPreloading: false,
-    detailPreloadingId: null,
-    reveal: null,
     europePmcCache: new Map(),
     wikidataCache: new Map(),
     europePmcController: null,
@@ -123,6 +131,7 @@
     easyScholarStatus: $("#easyScholarStatus"),
     importBtn: $("#importBtn"),
     refreshBtn: $("#refreshBtn"),
+    risBtn: $("#risBtn"),
     privacyBtn: $("#privacyBtn"),
     footerAboutBtn: $("#footerAboutBtn"),
     searchSticky: $("#searchSticky"),
@@ -163,15 +172,22 @@
   };
 
   let credentialKey = null;
-  let credentialDbPromise = null;
   let privacyPromise = null;
   let searchLiftStart = null;
   let searchLiftAnimation = null;
+  let mobileDetailTimer = null;
+  let zoteroMetaTimer = null;
+  let zoteroMetaActive = false;
+  let zoteroMetaSignature = "";
+  let detailRenderRaf = 0;
+  let detailRenderItem = null;
+  let toastTimer = 0;
   let easyScholarHoverTimer = null;
   let easyScholarHoverId = null;
-  let lastEasyScholarPrefetchAt = 0;
+  let easyScholarLastPrefetchAt = 0;
   let easyScholarPrefetchWindow = 0;
   let easyScholarPrefetchCount = 0;
+  let keySaveSeq = 0;
   const ES_HOVER_DELAY = 600;
   const ES_HOVER_GAP = 2200;
   const ES_HOVER_WINDOW = 60000;
@@ -207,6 +223,18 @@
     if (item && (item.isProceedings || /proceedings?|conference|meeting/.test(type))) return "proceedings";
     if (/journal|article|review|editorial|letter/.test(type)) return "journal";
     return "other";
+  }
+
+  function itemKind(item) {
+    const type = String(item.type || "").toLowerCase();
+    if (/dataset/.test(type)) return "dataset";
+    if (/preprint|posted-content/.test(type)) return "preprint";
+    if (item.isProceedings || /proceedings?|conference|meeting/.test(type)) return "conference";
+    if (/book-chapter|chapter/.test(type)) return "chapter";
+    if (type === "book" || type === "monograph") return "book";
+    if (/dissertation|thesis/.test(type)) return "thesis";
+    if (/report/.test(type)) return "report";
+    return "journal";
   }
 
   function sourceLabel(item) {
@@ -266,6 +294,8 @@
     const map = {
       online: "在线",
       print: "纸刊",
+      issued: "题录",
+      openalex: "OpenAlex",
       "early-access": "早期",
       wos: "WoS",
     };
@@ -359,6 +389,14 @@
   }
 
   /* ---------------- Authors ---------------- */
+
+  function formatAuthorName(author) {
+    if (!author) return "";
+    const family = String(author.family || "").trim();
+    const given = String(author.given || "").trim();
+    if (family && given) return family + ", " + given;
+    return family || String(author.name || "").trim();
+  }
 
   function authorLine(item) {
     const authors = Array.isArray(item.authors) ? item.authors : [];
@@ -454,7 +492,7 @@
     "</section>";
   }
 
-  /* ---------------- EasyScholar ---------------- */
+  /* ---------------- easyScholar ---------------- */
 
   function setKeyStatus(message, kind) {
     if (!el.keyStatus) return;
@@ -469,8 +507,8 @@
     const dot = $(".status-dot", el.easyScholarStatus);
     if (dot) dot.className = "status-dot" + (configured ? " is-ready" : "");
     el.easyScholarStatus.title = configured
-      ? "EasyScholar 已连接"
-      : "EasyScholar 设置";
+      ? "easyScholar 已连接"
+      : "easyScholar 设置";
     if (el.clearKeyBtn) el.clearKeyBtn.disabled = !configured;
     if (el.easyScholarKeyInput) {
       el.easyScholarKeyInput.placeholder = configured
@@ -501,24 +539,37 @@
     return bytes;
   }
 
-  function openCredentialDb() {
-    if (credentialDbPromise) return credentialDbPromise;
-    credentialDbPromise = new Promise(function (resolve, reject) {
-      if (!window.indexedDB) {
-        reject(new Error("IndexedDB 不可用"));
-        return;
-      }
-      const request = indexedDB.open(CREDENTIAL_DB, 1);
-      request.onupgradeneeded = function () {
-        const db = request.result;
-        if (!db.objectStoreNames.contains(CREDENTIAL_STORE)) db.createObjectStore(CREDENTIAL_STORE);
-      };
-      request.onsuccess = function () { resolve(request.result); };
-      request.onerror = function () { reject(request.error || new Error("IndexedDB 打开失败")); };
-      request.onblocked = function () { reject(new Error("IndexedDB 升级被占用")); };
-    });
-    return credentialDbPromise;
+  function createDbOpener(name, version, store) {
+    let promise = null;
+    return function openDb() {
+      if (promise) return promise;
+      promise = new Promise(function (resolve, reject) {
+        if (!window.indexedDB) {
+          reject(new Error("IndexedDB 不可用"));
+          return;
+        }
+        const request = indexedDB.open(name, version);
+        request.onupgradeneeded = function () {
+          const db = request.result;
+          if (!db.objectStoreNames.contains(store)) db.createObjectStore(store);
+        };
+        request.onsuccess = function () {
+          const db = request.result;
+          db.onversionchange = function () {
+            db.close();
+            promise = null;
+          };
+          resolve(db);
+        };
+        request.onerror = function () { reject(request.error || new Error("IndexedDB 打开失败")); };
+        request.onblocked = function () { reject(new Error("IndexedDB 升级被占用")); };
+      });
+      promise.catch(function () { promise = null; });
+      return promise;
+    };
   }
+
+  const openCredentialDb = createDbOpener(CREDENTIAL_DB, 1, CREDENTIAL_STORE);
 
   function idbGet(key) {
     return openCredentialDb().then(function (db) {
@@ -611,13 +662,15 @@
   }
 
   async function clearSavedKey() {
-    try { localStorage.removeItem(CREDENTIAL_KEY); } catch (_) { /* noop */ }
-    try { await idbDelete(CREDENTIAL_ID); } catch (_) { /* noop */ }
+    let cleared = true;
+    try { localStorage.removeItem(CREDENTIAL_KEY); } catch (_) { cleared = false; }
+    try { await idbDelete(CREDENTIAL_ID); } catch (_) { cleared = false; }
     credentialKey = null;
     state.easyScholarKey = "";
     state.easyScholarKeyError = "";
     state.easyScholarCache.clear();
-    resetEasyScholarItems();
+    easyScholarResetItems();
+    return cleared;
   }
 
   const ES_PRIMARY_KEYS = [
@@ -715,7 +768,7 @@
     return { official: official, custom: custom };
   }
 
-  function prepareEasyScholar(item, options) {
+  function easyScholarPrepare(item, options) {
     const opts = options || {};
     if (!item) return Promise.resolve();
     if (state.mode === "wos") {
@@ -744,9 +797,8 @@
     if (state.easyScholarController) state.easyScholarController.abort();
     const controller = new AbortController();
     state.easyScholarController = controller;
-    const itemId = item.id;
     item._esController = controller;
-    item._esPromise = TS.fetchEasyScholarRank(item.journal, state.easyScholarKey, { signal: controller.signal })
+    item._esPromise = TS.easyScholarFetchRank(item.journal, state.easyScholarKey, { signal: controller.signal })
       .then(function (payload) {
         if (controller.signal.aborted) return;
         let result;
@@ -756,24 +808,20 @@
             ? { status: "ok", official: fields.official, custom: fields.custom }
             : { status: "empty" };
         } else if (payload && payload.code === 40002) {
-          result = { status: "error", message: "EasyScholar Key 无效，请在设置中更新。" };
+          result = { status: "error", message: "easyScholar Key 无效，请在设置中更新。" };
         } else {
-          result = { status: "error", message: "EasyScholar 暂未返回指标。" };
+          result = { status: "error", message: "easyScholar 暂未返回指标。" };
         }
         state.easyScholarCache.set(cacheKey, result);
         item.easyScholar = result;
-        if (item._esRenderOnResolve && state.selectedId === itemId) {
-          renderDetail(item, { resetScroll: false });
-        }
+        if (item._esRenderOnResolve) scheduleDetailRender(item);
       })
       .catch(function (error) {
         if (error && error.code === "aborted") return;
-        const result = { status: "error", message: "EasyScholar 查询失败，请稍后重试。" };
+        const result = { status: "error", message: "easyScholar 查询失败，请稍后重试。" };
         state.easyScholarCache.set(cacheKey, result);
         item.easyScholar = result;
-        if (item._esRenderOnResolve && state.selectedId === itemId) {
-          renderDetail(item, { resetScroll: false });
-        }
+        if (item._esRenderOnResolve) scheduleDetailRender(item);
       })
       .finally(function () {
         if (item._esController === controller) {
@@ -786,7 +834,7 @@
     return item._esPromise;
   }
 
-  function resetEasyScholarItem(item) {
+  function easyScholarResetItem(item) {
     if (!item) return;
     if (item._esController) item._esController.abort();
     item._esController = null;
@@ -795,47 +843,48 @@
     item.easyScholar = null;
   }
 
-  function resetEasyScholarItems() {
+  function easyScholarResetItems() {
     if (state.easyScholarController) state.easyScholarController.abort();
     state.easyScholarController = null;
-    state.results.forEach(resetEasyScholarItem);
+    state.results.forEach(easyScholarResetItem);
   }
 
-  function cancelEasyScholarHover(id) {
+  function easyScholarCancelHover(id) {
     if (id && easyScholarHoverId && easyScholarHoverId !== id) return;
     if (easyScholarHoverTimer) window.clearTimeout(easyScholarHoverTimer);
     easyScholarHoverTimer = null;
     easyScholarHoverId = null;
   }
 
-  function setEasyScholarHoverPrefetch(enabled, persist) {
+  function easyScholarSetHoverPrefetch(enabled, persist) {
     state.easyScholarHoverPrefetch = !!enabled;
     if (el.hoverPrefetchToggle) el.hoverPrefetchToggle.checked = state.easyScholarHoverPrefetch;
-    if (!state.easyScholarHoverPrefetch) cancelEasyScholarHover();
+    if (!state.easyScholarHoverPrefetch) easyScholarCancelHover();
     if (!persist) return;
     try {
       localStorage.setItem(ES_HOVER_STORAGE, state.easyScholarHoverPrefetch ? "1" : "0");
     } catch (_) {}
   }
 
-  function loadEasyScholarHoverPrefetch() {
+  function easyScholarLoadHoverPrefetch() {
     let enabled = true;
     try {
       const saved = localStorage.getItem(ES_HOVER_STORAGE);
       if (saved === "0") enabled = false;
     } catch (_) {}
-    setEasyScholarHoverPrefetch(enabled, false);
+    easyScholarSetHoverPrefetch(enabled, false);
   }
 
-  function canPrefetchEasyScholar() {
+  function easyScholarCanPrefetch() {
     if (!state.easyScholarHoverPrefetch || state.mode === "wos" || !state.easyScholarKey) return false;
-    if (state.detailPreloading || state.easyScholarController) return false;
-    if (navigator.connection && navigator.connection.saveData) return false;
+    if (state.easyScholarController || document.hidden) return false;
+    const connection = navigator.connection;
+    if (connection && (connection.saveData || /^(slow-2g|2g)$/.test(connection.effectiveType || ""))) return false;
     return window.matchMedia("(hover: hover) and (pointer: fine)").matches;
   }
 
-  function scheduleEasyScholarHover(item) {
-    if (!item || !item.journal || item._esPromise || !canPrefetchEasyScholar()) return;
+  function easyScholarScheduleHover(item) {
+    if (!item || !item.journal || item._esPromise || !easyScholarCanPrefetch()) return;
     const cacheKey = TS.normalizeText(item.journal);
     if (state.easyScholarCache.has(cacheKey)) return;
     if (easyScholarHoverTimer) window.clearTimeout(easyScholarHoverTimer);
@@ -844,18 +893,18 @@
       easyScholarHoverTimer = null;
       if (easyScholarHoverId !== item.id) return;
       easyScholarHoverId = null;
-      if (!canPrefetchEasyScholar()) return;
+      if (!easyScholarCanPrefetch()) return;
       if (state.easyScholarCache.has(cacheKey) || item._esPromise) return;
       const now = Date.now();
-      if (now - lastEasyScholarPrefetchAt < ES_HOVER_GAP) return;
+      if (now - easyScholarLastPrefetchAt < ES_HOVER_GAP) return;
       if (now - easyScholarPrefetchWindow > ES_HOVER_WINDOW) {
         easyScholarPrefetchWindow = now;
         easyScholarPrefetchCount = 0;
       }
       if (easyScholarPrefetchCount >= ES_HOVER_MAX) return;
       easyScholarPrefetchCount += 1;
-      lastEasyScholarPrefetchAt = now;
-      prepareEasyScholar(item, { render: false });
+      easyScholarLastPrefetchAt = now;
+      easyScholarPrepare(item, { render: false });
     }, ES_HOVER_DELAY);
   }
 
@@ -906,9 +955,9 @@
     if (es.status === "no-journal") {
       easyScholar = "";
     } else if (es.status === "no-key") {
-      easyScholar = metricRow("EasyScholar", "open-settings", "连接");
+      easyScholar = metricRow("easyScholar", "open-settings", "连接");
     } else if (es.status === "loading") {
-      easyScholar = '<p class="metric-loading">EasyScholar 查询中</p>';
+      easyScholar = '<p class="metric-loading">easyScholar 查询中</p>';
     } else if (es.status === "ok") {
       const official = Array.isArray(es.official) ? es.official : [];
       const custom = Array.isArray(es.custom) ? es.custom : [];
@@ -928,15 +977,18 @@
           (expanded ? "收起" : "展开") + "</button>";
       }
       if (!primary.length && !rest.length) easyScholar = '<p class="metric-loading">暂无指标</p>';
+    } else if (es.status === "empty" || es.status === "offline") {
+      easyScholar = '<p class="metric-loading">暂无指标</p>';
     } else {
-      easyScholar = '<div class="metric-row"><span>EasyScholar</span>' +
+      easyScholar = '<p class="metric-error">' + esc(es.message || "easyScholar 查询失败。") + "</p>" +
+        '<div class="metric-row"><span>easyScholar</span>' +
         '<button class="quiet-action" type="button" data-action="refresh-metrics" data-id="' +
         escAttr(item.id) + '">重试</button></div>';
     }
     const sjr = sjrBlock(item);
     if (!easyScholar && !sjr) return "";
     const sourceLink = es.status === "ok"
-      ? '<a class="section-link" href="https://www.easyscholar.cc/" target="_blank" rel="noopener noreferrer">EasyScholar</a>'
+      ? '<a class="section-link" href="https://www.easyscholar.cc/" target="_blank" rel="noopener noreferrer">easyScholar</a>'
       : "";
     return '<section class="paper-section">' +
       '<div class="section-head"><h3>期刊指标</h3>' + sourceLink + "</div>" +
@@ -968,6 +1020,7 @@
       groups.get(key).items.push(item);
     });
     const entries = Array.from(groups.entries());
+    if (!entries.length) return;
     let cursor = 0;
     const worker = async function () {
       while (cursor < entries.length) {
@@ -1073,14 +1126,13 @@
     if (state.europePmcController) state.europePmcController.abort();
     const controller = new AbortController();
     state.europePmcController = controller;
-    const itemId = item.id;
     TS.fetchEuropePmc(item.doi, { signal: controller.signal })
       .then(function (data) {
         if (controller.signal.aborted) return;
         const result = data ? { status: "ok", data: data } : { status: "empty" };
         state.europePmcCache.set(key, result);
         item.europePmc = result;
-        if (state.selectedId === itemId) renderDetail(item, { resetScroll: false });
+        scheduleDetailRender(item);
       })
       .catch(function (error) {
         if (error && error.code === "aborted") return;
@@ -1088,7 +1140,7 @@
         const result = fallback || { status: "error" };
         state.europePmcCache.set(key, result);
         item.europePmc = result;
-        if (state.selectedId === itemId) renderDetail(item, { resetScroll: false });
+        scheduleDetailRender(item);
       })
       .finally(function () {
         item._epmcLoading = false;
@@ -1110,21 +1162,20 @@
     if (state.wikidataController) state.wikidataController.abort();
     const controller = new AbortController();
     state.wikidataController = controller;
-    const itemId = item.id;
     TS.fetchWikidata(item.doi, item.issns, { signal: controller.signal })
       .then(function (data) {
         if (controller.signal.aborted) return;
         const result = data ? { status: "ok", data: data } : { status: "empty" };
         state.wikidataCache.set(key, result);
         item.wikidata = result;
-        if (state.selectedId === itemId) renderDetail(item, { resetScroll: false });
+        scheduleDetailRender(item);
       })
       .catch(function (error) {
         if (error && error.code === "aborted") return;
         const result = { status: "error" };
         state.wikidataCache.set(key, result);
         item.wikidata = result;
-        if (state.selectedId === itemId) renderDetail(item, { resetScroll: false });
+        scheduleDetailRender(item);
       })
       .finally(function () {
         item._wdLoading = false;
@@ -1231,28 +1282,9 @@
     };
   }
 
-  let scimagoDbPromise = null;
   let scimagoRestorePromise = null;
   let scimagoLoadPromise = null;
-
-  function openScimagoDb() {
-    if (scimagoDbPromise) return scimagoDbPromise;
-    scimagoDbPromise = new Promise(function (resolve, reject) {
-      if (!window.indexedDB) {
-        reject(new Error("IndexedDB 不可用"));
-        return;
-      }
-      const request = indexedDB.open(SCIMAGO_DB, 1);
-      request.onupgradeneeded = function () {
-        const db = request.result;
-        if (!db.objectStoreNames.contains(SCIMAGO_STORE)) db.createObjectStore(SCIMAGO_STORE);
-      };
-      request.onsuccess = function () { resolve(request.result); };
-      request.onerror = function () { reject(request.error || new Error("IndexedDB 打开失败")); };
-      request.onblocked = function () { reject(new Error("IndexedDB 升级被占用")); };
-    });
-    return scimagoDbPromise;
-  }
+  const openScimagoDb = createDbOpener(SCIMAGO_DB, 1, SCIMAGO_STORE);
 
   async function readScimagoCache() {
     try {
@@ -1306,7 +1338,7 @@
       return;
     }
     setScimagoReady(hydrateScimago(cached.records), true);
-    if (state.selectedId && !state.detailPreloading) renderResults();
+    if (state.selectedId) renderResults();
   }
 
   function ensureScimagoRestore() {
@@ -1317,19 +1349,6 @@
       });
     }
     return scimagoRestorePromise;
-  }
-
-  function ensureScimagoReady(maxWait) {
-    if (state.mode === "wos") return Promise.resolve();
-    if (state.scimago.status === "ready" || state.scimago.status === "error") return Promise.resolve();
-    if (state.scimago.status === "loading") {
-      if (!scimagoLoadPromise || !maxWait) return scimagoLoadPromise || Promise.resolve();
-      return Promise.race([
-        scimagoLoadPromise,
-        new Promise(function (resolve) { window.setTimeout(resolve, maxWait); }),
-      ]);
-    }
-    return ensureScimagoRestore();
   }
 
   async function refreshPage() {
@@ -1353,7 +1372,7 @@
       if (!parsed.records.length) throw new Error("SCImago 数据为空");
       await writeScimagoCache(parsed.records);
       setScimagoReady(parsed, state.mode === "online");
-      if (state.selectedId && !state.detailPreloading && state.mode === "online") renderResults();
+      if (state.selectedId && state.mode === "online") renderResults();
       setToast("SCImago 已更新");
     } catch (_) {
       setToast("SCImago 同步失败");
@@ -1377,9 +1396,9 @@
     if (state.scimago.status === "loading" || state.scimago.status === "ready") return;
     const cachedCheckDone = state.scimago.checked;
     state.scimago = { status: "loading", map: null, titleMap: null, autoPending: false, checked: true };
-    if (state.selectedId && !state.detailPreloading) {
+    if (state.selectedId) {
       const item = state.results.find(function (entry) { return entry.id === state.selectedId; });
-      if (item) renderDetail(item, { resetScroll: false });
+      if (item) scheduleDetailRender(item);
     }
     try {
       const cached = cachedCheckDone ? null : await readScimagoCache();
@@ -1392,24 +1411,32 @@
         await writeScimagoCache(parsed.records);
         setScimagoReady(parsed, true);
       }
-      if (state.selectedId && !state.detailPreloading) renderResults();
+      if (state.selectedId) renderResults();
     } catch (_) {
       state.scimago = { status: "error", map: null, titleMap: null, autoPending: false, revealForId: null, checked: true };
-      if (state.selectedId && !state.detailPreloading) {
+      if (state.selectedId) {
         const item = state.results.find(function (entry) { return entry.id === state.selectedId; });
-        if (item) renderDetail(item, { resetScroll: false });
+        if (item) scheduleDetailRender(item);
       }
     }
   }
 
   /* ---------------- Small rendering ---------------- */
 
+  function positionToast() {
+    if (!el.toast || !el.searchForm) return;
+    const bottom = el.searchForm.getBoundingClientRect().bottom;
+    if (!Number.isFinite(bottom)) return;
+    el.toast.style.setProperty("--toast-top", Math.max(12, Math.round(bottom + 12)) + "px");
+  }
+
   function setToast(message) {
     if (!el.toast) return;
+    positionToast();
     el.toast.textContent = message;
     el.toast.classList.add("is-visible");
-    window.clearTimeout(setToast.timer);
-    setToast.timer = window.setTimeout(function () {
+    window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(function () {
       el.toast.classList.remove("is-visible");
     }, 2400);
   }
@@ -1456,6 +1483,7 @@
   function setDetailVisible(visible) {
     if (el.detailColumn) el.detailColumn.hidden = !visible;
     document.body.classList.toggle("detail-visible", !!visible);
+    if (!visible) clearZoteroMetadata();
   }
 
   function updateFilterTabs() {
@@ -1495,11 +1523,10 @@
         state[key] = null;
       });
     cancelAcceptanceFetch();
-    cancelEasyScholarHover();
+    easyScholarCancelHover();
   }
 
   function beginRequestCycle() {
-    invalidateDetailPreload();
     cancelActiveRequests();
     state.loadSeq += 1;
     return state.loadSeq;
@@ -1534,6 +1561,7 @@
     if (el.importBanner) el.importBanner.hidden = true;
     syncBodyResults();
     syncUrl("");
+    updateRisState();
     el.resultList.setAttribute("aria-busy", "false");
     el.resultList.innerHTML = '<div class="examples">' +
       EXAMPLES.map(function (query) {
@@ -1546,13 +1574,17 @@
     scheduleStickyUpdate();
   }
 
-  function getVisibleResults() {
-    let list = state.results.slice();
-    if (state.filter === "oa") list = list.filter(isOpenAccess);
-    else if (state.filter === "doaj") list = list.filter(isDoaj);
-    if (state.year !== "all") list = list.filter(function (item) { return String(item.year || "") === state.year; });
-    if (state.type !== "all") list = list.filter(function (item) { return typeGroup(item) === state.type; });
+  function matchesFilters(item) {
+    if (!String(item.title || "").trim()) return false;
+    if (state.filter === "oa" && !isOpenAccess(item)) return false;
+    if (state.filter === "doaj" && !isDoaj(item)) return false;
+    if (state.year !== "all" && String(item.year || "") !== state.year) return false;
+    if (state.type !== "all" && typeGroup(item) !== state.type) return false;
+    return true;
+  }
 
+  function getVisibleResults() {
+    const list = state.results.filter(matchesFilters);
     if (state.sort === "relevance" && state.keywordSearch) return list;
     if (state.sort === "cited") {
       list.sort(function (a, b) {
@@ -1624,6 +1656,7 @@
   }
 
   function renderResults() {
+    updateRisState();
     const stagger = state.staggerResults;
     state.staggerResults = false;
     syncBodyResults();
@@ -1635,12 +1668,12 @@
     }
     if (!state.results.length) {
       state.selectedId = null;
-      invalidateDetailPreload();
       cancelAcceptanceFetch();
       setResultsHead("没有结果", "0");
       if (el.filterBar) el.filterBar.hidden = true;
       el.resultList.innerHTML = emptyResultsHtml();
       el.detailPanel.innerHTML = "";
+      syncResultUrl(null);
       setDetailVisible(false);
       return;
     }
@@ -1650,16 +1683,15 @@
     const previous = state.selectedId;
     const selected = ensureSelected(visible);
     const changed = selected && selected.id !== previous;
-    if (changed && state.detailPreloading) invalidateDetailPreload();
 
     if (!allVisible.length) {
       state.selectedId = null;
-      invalidateDetailPreload();
       cancelAcceptanceFetch();
       el.resultList.innerHTML = filterEmptyHtml();
       if (el.resultCount) el.resultCount.textContent = "0 / " + formatNumber(state.results.length);
       if (el.filterBar) el.filterBar.hidden = false;
       el.detailPanel.innerHTML = "";
+      syncResultUrl(null);
       setDetailVisible(false);
       return;
     }
@@ -1684,7 +1716,7 @@
     }
     if (el.filterBar) el.filterBar.hidden = false;
     updateFilterTabs();
-    if (state.detailPreloading && state.detailPreloadingId === selected.id) return;
+    syncResultUrl(selected);
     const hasDetail = el.detailPanel && el.detailPanel.querySelector(".paper");
     if (changed || !hasDetail) {
       showDetail(selected, { resetScroll: true, animate: true });
@@ -1694,6 +1726,7 @@
   }
 
   function renderLoading() {
+    updateRisState();
     syncBodyResults();
     setResultsHead("检索中", "");
     if (el.filterBar) el.filterBar.hidden = true;
@@ -1707,7 +1740,7 @@
   }
 
   function renderError(error) {
-    invalidateDetailPreload();
+    updateRisState();
     state.error = error;
     state.selectedId = null;
     cancelAcceptanceFetch();
@@ -1818,6 +1851,7 @@
       item.oaUrl ? '<a class="action" href="' + escAttr(item.oaUrl) + '" target="_blank" rel="noopener noreferrer">' + icon("external") + "全文</a>" : "",
       wosLink ? '<a class="action" href="' + escAttr(wosLink) + '" target="_blank" rel="noopener noreferrer">' + icon("external") + "WoS</a>" : "",
       '<a class="action" href="' + escAttr(scholar) + '" target="_blank" rel="noopener noreferrer">' + icon("search") + "Scholar</a>",
+      '<button class="action" type="button" data-action="save-zotero" data-id="' + escAttr(item.id) + '" title="下载 RIS；也可用浏览器 Zotero Connector 保存当前论文">' + icon("file") + "Zotero</button>",
     ].filter(Boolean).join("");
 
     return '<section class="paper-section">' +
@@ -1834,6 +1868,111 @@
     "</section>";
   }
 
+  function removeZoteroMeta() {
+    document.head.querySelectorAll('meta[data-zotero-meta="1"]').forEach(function (node) {
+      node.remove();
+    });
+  }
+
+  function addZoteroMeta(name, value) {
+    const content = String(value == null ? "" : value).replace(/\s+/g, " ").trim();
+    if (!content) return;
+    const meta = document.createElement("meta");
+    meta.setAttribute("name", name);
+    meta.setAttribute("content", content);
+    meta.setAttribute("data-zotero-meta", "1");
+    document.head.appendChild(meta);
+  }
+
+  function zoteroMetaSignatureFor(item) {
+    return [
+      item.id,
+      item.title,
+      (item.authors || []).slice(0, 100).map(formatAuthorName).join("|"),
+      item.publicationDate,
+      item.year,
+      item.type,
+      item.isProceedings ? 1 : 0,
+      item.journal,
+      item.volume,
+      item.issue,
+      item.page,
+      item.doi,
+      item.pmid,
+      (item.issns || []).join(","),
+      item.publisher,
+      item.abstract,
+      (item.keywords || []).join("|"),
+      item.oaUrl,
+      item.url,
+    ].join("\u0001");
+  }
+
+  function scheduleZoteroUpdate() {
+    if (zoteroMetaTimer) window.clearTimeout(zoteroMetaTimer);
+    zoteroMetaTimer = window.setTimeout(function () {
+      zoteroMetaTimer = null;
+      document.dispatchEvent(new Event("ZoteroItemUpdated", { bubbles: true, cancelable: true }));
+    }, 90);
+  }
+
+  function updateZoteroMetadata(item) {
+    const signature = zoteroMetaSignatureFor(item);
+    if (zoteroMetaActive && signature === zoteroMetaSignature) return;
+    removeZoteroMeta();
+    zoteroMetaActive = true;
+    zoteroMetaSignature = signature;
+    document.title = item.title ? item.title + " · 题名镜" : DEFAULT_TITLE;
+
+    addZoteroMeta("citation_title", item.title);
+    (item.authors || []).slice(0, 100).forEach(function (author) {
+      addZoteroMeta("citation_author", formatAuthorName(author));
+    });
+
+    const date = item.publicationDate || (item.year ? String(item.year) : "");
+    addZoteroMeta("citation_date", date);
+    if (/^\d{4}$/.test(date)) addZoteroMeta("citation_year", date);
+
+    const kind = itemKind(item);
+    if (kind === "conference") addZoteroMeta("citation_conference_title", item.journal);
+    else if (kind === "chapter") addZoteroMeta("citation_book_title", item.journal);
+    else if (kind === "thesis") addZoteroMeta("citation_dissertation_institution", item.publisher || item.journal);
+    else if (kind === "report") addZoteroMeta("citation_technical_report_institution", item.publisher || item.journal);
+    else if (kind === "journal") addZoteroMeta("citation_journal_title", item.journal);
+
+    if (item.issns && item.issns.length) {
+      addZoteroMeta("citation_issn", TS.formatIssn(item.issns[0]) || item.issns[0]);
+    }
+    addZoteroMeta("citation_volume", item.volume);
+    addZoteroMeta("citation_issue", item.issue);
+    const pageParts = String(item.page || "").split(/\s*[-–—]\s*/);
+    addZoteroMeta("citation_firstpage", pageParts[0]);
+    addZoteroMeta("citation_lastpage", pageParts[1]);
+    addZoteroMeta("citation_doi", item.doi);
+    addZoteroMeta("citation_pmid", item.pmid);
+    addZoteroMeta("citation_publisher", item.publisher);
+    addZoteroMeta("citation_abstract", item.abstract);
+    if (item.keywords && item.keywords.length) {
+      addZoteroMeta("citation_keywords", item.keywords.join("; "));
+    }
+
+    const doiUrl = item.doi ? TS.doiUrl(item.doi) : "";
+    addZoteroMeta("citation_public_url", doiUrl || item.url);
+    if (item.oaUrl && /\.pdf(?:$|[?#])/i.test(item.oaUrl)) {
+      addZoteroMeta("citation_pdf_url", item.oaUrl);
+    }
+    scheduleZoteroUpdate();
+  }
+
+  function clearZoteroMetadata() {
+    if (!zoteroMetaActive) return;
+    removeZoteroMeta();
+    zoteroMetaActive = false;
+    zoteroMetaSignature = "";
+    document.title = DEFAULT_TITLE;
+    scheduleZoteroUpdate();
+  }
+
   function renderDetail(item, options) {
     if (!el.detailPanel) return;
     if (!item) {
@@ -1841,13 +1980,13 @@
       setDetailVisible(false);
       return;
     }
-    if (state.detailPreloading && state.detailPreloadingId === item.id) return;
     setDetailVisible(true);
-    prepareEasyScholar(item);
+    easyScholarPrepare(item);
     prepareEuropePmc(item);
     prepareWikidata(item);
     const opts = options || {};
-    const oldScroll = el.detailPanel.scrollTop;
+    const scroller = window.matchMedia("(max-width: 900px)").matches ? el.detailColumn : el.detailPanel;
+    const oldScroll = scroller ? scroller.scrollTop : 0;
     const bits = [item.journal || "期刊信息未收录", typeLabel(item.type)];
     if (item.volume) bits.push("Vol. " + item.volume);
     if (item.issue) bits.push("No. " + item.issue);
@@ -1866,17 +2005,26 @@
       keywordsSection(item) +
       metadataSection(item) +
     "</article>";
-    if (opts.resetScroll) el.detailPanel.scrollTop = 0;
-    else el.detailPanel.scrollTop = oldScroll;
+    if (scroller) scroller.scrollTop = opts.resetScroll ? 0 : oldScroll;
     if (opts.reveal === "authors") {
-      state.reveal = { id: item.id, until: Date.now() + 900 };
-    }
-    if (state.reveal && state.reveal.id === item.id && Date.now() < state.reveal.until) {
       const revealTarget = el.detailPanel.querySelector(".author-grid");
       if (revealTarget) revealTarget.classList.add("is-unfolding");
     }
     loadAcceptanceDate(item);
+    updateZoteroMetadata(item);
     updateStickyState();
+  }
+
+  function scheduleDetailRender(item) {
+    if (!item || state.selectedId !== item.id) return;
+    detailRenderItem = item;
+    if (detailRenderRaf) return;
+    detailRenderRaf = window.requestAnimationFrame(function () {
+      detailRenderRaf = 0;
+      const pending = detailRenderItem;
+      detailRenderItem = null;
+      if (pending && state.selectedId === pending.id) renderDetail(pending, { resetScroll: false });
+    });
   }
 
   function animateDetailSwitch() {
@@ -1914,38 +2062,10 @@
     }, 560);
   }
 
-  let detailRequestSeq = 0;
-
-  function invalidateDetailPreload() {
-    detailRequestSeq += 1;
-    state.detailPreloading = false;
-    state.detailPreloadingId = null;
-    if (el.detailColumn) {
-      el.detailColumn.classList.remove("is-preloading");
-      el.detailColumn.removeAttribute("aria-busy");
-    }
-  }
-
   async function showDetail(item, options) {
     const opts = options || {};
-    const seq = ++detailRequestSeq;
-    state.detailPreloading = true;
-    state.detailPreloadingId = item.id;
-    if (el.detailColumn) {
-      el.detailColumn.classList.add("is-preloading");
-      el.detailColumn.setAttribute("aria-busy", "true");
-    }
-    await Promise.all([
-      prepareEasyScholar(item, { render: false }),
-      ensureScimagoReady(1200),
-    ]);
-    if (seq !== detailRequestSeq) return;
-    state.detailPreloading = false;
-    state.detailPreloadingId = null;
-    if (el.detailColumn) {
-      el.detailColumn.classList.remove("is-preloading");
-      el.detailColumn.removeAttribute("aria-busy");
-    }
+    clearZoteroMetadata();
+    updateZoteroMetadata(item);
     renderDetail(item, opts);
     if (opts.animate) animateDetailSwitch();
   }
@@ -1953,16 +2073,22 @@
   async function selectResult(id) {
     const item = state.results.find(function (entry) { return entry.id === id; });
     if (!item) return;
-    cancelEasyScholarHover();
+    easyScholarCancelHover();
     // A manual item switch should never inherit a pending auto reveal.
     if (state.selectedId && state.selectedId !== id) state.scimago.autoPending = false;
     state.selectedId = id;
+    syncResultUrl(item);
     $$(".result-item", el.resultList).forEach(function (node) {
       const active = node.dataset.resultId === id;
       node.classList.toggle("is-selected", active);
       node.setAttribute("aria-pressed", active ? "true" : "false");
     });
     if (window.matchMedia("(max-width: 900px)").matches) {
+      if (mobileDetailTimer) {
+        window.clearTimeout(mobileDetailTimer);
+        mobileDetailTimer = null;
+      }
+      document.body.classList.remove("detail-closing");
       document.body.classList.add("detail-open");
       updateStickyState();
       if (el.closeDetailBtn) el.closeDetailBtn.focus({ preventScroll: true });
@@ -1973,12 +2099,27 @@
 
   function closeMobileDetail(options) {
     const opts = options || {};
-    document.body.classList.remove("detail-open");
-    if (!opts.skipFocus) {
-      const selected = el.resultList && el.resultList.querySelector(".result-item.is-selected");
-      if (selected) selected.focus({ preventScroll: true });
+    const finish = function () {
+      mobileDetailTimer = null;
+      document.body.classList.remove("detail-open", "detail-closing");
+      if (!opts.skipFocus) {
+        const selected = el.resultList && el.resultList.querySelector(".result-item.is-selected");
+        if (selected) selected.focus({ preventScroll: true });
+      }
+      updateStickyState();
+    };
+    if (!document.body.classList.contains("detail-open") || !el.detailColumn) {
+      finish();
+      return;
     }
-    updateStickyState();
+    if (mobileDetailTimer) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches ||
+        !window.matchMedia("(max-width: 900px)").matches) {
+      finish();
+      return;
+    }
+    document.body.classList.add("detail-closing");
+    mobileDetailTimer = window.setTimeout(finish, 260);
   }
 
   /* ---------------- Acceptance dates ---------------- */
@@ -2001,10 +2142,8 @@
     item._acceptanceLoading = true;
     TS.fetchAcceptanceDate(item.doi, { signal: controller.signal }).then(function (result) {
       item._acceptanceResolved = true;
-      if (result && result.date && result.date !== item.publicationDate) item.acceptanceDate = result.date;
-      if (result && state.selectedId === item.id && state.mode === "online") {
-        renderDetail(item, { resetScroll: false });
-      }
+      if (result && result !== item.publicationDate) item.acceptanceDate = result;
+      if (result && state.mode === "online") scheduleDetailRender(item);
     }).catch(function (error) {
       if (error && error.code === "aborted") return;
       item._acceptanceResolved = true;
@@ -2088,6 +2227,7 @@
   async function runOnlineSearch(query, options) {
     const opts = options || {};
     const keyword = !!opts.keyword;
+    const preferredId = opts.preferredId || "";
     const trimmed = String(query || "").trim();
     if (!trimmed) {
       setToast("先输入一个论文标题。");
@@ -2103,7 +2243,7 @@
     const searchTimer = window.setTimeout(function () {
       timedOut = true;
       controller.abort();
-    }, 40000);
+    }, 45000);
     state.mode = "online";
     state.query = trimmed;
     state.keywordSearch = keyword;
@@ -2135,7 +2275,10 @@
       setSearchBusy(false);
       updateModeUI();
       if (state.results.length) {
-        state.selectedId = state.results[0].id;
+        const preferred = preferredId
+          ? state.results.find(function (item) { return item.id === preferredId; })
+          : null;
+        state.selectedId = (preferred || state.results[0]).id;
         state.staggerResults = true;
         setResultsHead("结果", "");
         populateYears(state.results);
@@ -2254,8 +2397,6 @@
       if (el.wosFileInput) el.wosFileInput.value = "";
       return;
     }
-    beginRequestCycle();
-    setSearchBusy(false);
     el.dropZone.classList.add("is-loading");
     setImportStatus("正在解析…", "working");
     try {
@@ -2265,6 +2406,8 @@
         setImportStatus("没有识别到 WoS 记录。", "error");
         return;
       }
+      beginRequestCycle();
+      setSearchBusy(false);
       state.mode = "wos";
       state.keywordSearch = false;
       state.wosRecords = records;
@@ -2308,8 +2451,8 @@
 
   /* ---------------- Key settings ---------------- */
 
-  async function verifyEasyScholarKey(key) {
-    const payload = await TS.fetchEasyScholarRank("Nature", key, { timeout: 15000 });
+  async function easyScholarVerifyKey(key) {
+    const payload = await TS.easyScholarFetchRank("Nature", key, { timeout: 15000 });
     return !!(payload && payload.code === 200);
   }
 
@@ -2319,24 +2462,30 @@
       setKeyStatus("请输入 Key。", "error");
       return;
     }
+    const seq = ++keySaveSeq;
     if (el.saveKeyBtn) {
       el.saveKeyBtn.disabled = true;
       el.saveKeyBtn.textContent = "保存中…";
     }
+    if (el.clearKeyBtn) el.clearKeyBtn.disabled = true;
     setKeyStatus("正在验证…", "working");
     try {
-      const valid = await verifyEasyScholarKey(value);
+      const valid = await easyScholarVerifyKey(value);
+      if (seq !== keySaveSeq) return;
       if (!valid) {
         setKeyStatus("无法验证，请检查 Key 或稍后再试。", "error");
+        return;
+      }
+      const stored = await saveEncryptedKey(value);
+      if (seq !== keySaveSeq) {
+        await clearSavedKey();
         return;
       }
       state.easyScholarKey = value;
       state.easyScholarKeyError = "";
       state.easyScholarCache.clear();
-      resetEasyScholarItems();
-      const stored = await saveEncryptedKey(value);
+      easyScholarResetItems();
       if (el.easyScholarKeyInput) el.easyScholarKeyInput.value = "";
-      updateKeyUI();
       setKeyStatus(stored
         ? "已保存。"
         : "已保存，仅本次页面有效。",
@@ -2346,20 +2495,28 @@
         if (item) showDetail(item, { resetScroll: false });
       }
     } catch (_) {
-      setKeyStatus("验证失败，请检查网络后重试。", "error");
+      if (seq === keySaveSeq) setKeyStatus("验证失败，请检查网络后重试。", "error");
     } finally {
-      if (el.saveKeyBtn) {
-        el.saveKeyBtn.disabled = false;
-        el.saveKeyBtn.textContent = "保存";
+      if (seq === keySaveSeq) {
+        if (el.saveKeyBtn) {
+          el.saveKeyBtn.disabled = false;
+          el.saveKeyBtn.textContent = "保存";
+        }
+        updateKeyUI();
       }
     }
   }
 
   async function clearKeyFromSettings() {
-    await clearSavedKey();
+    keySaveSeq += 1;
+    if (el.saveKeyBtn) {
+      el.saveKeyBtn.disabled = false;
+      el.saveKeyBtn.textContent = "保存";
+    }
+    const cleared = await clearSavedKey();
     if (el.easyScholarKeyInput) el.easyScholarKeyInput.value = "";
     updateKeyUI();
-    setKeyStatus("已清除。", "ok");
+    setKeyStatus(cleared ? "已清除。" : "当前页面已清除，但本机存储删除失败。", cleared ? "ok" : "warn");
     if (state.selectedId) {
       const item = state.results.find(function (entry) { return entry.id === state.selectedId; });
       if (item) showDetail(item, { resetScroll: false });
@@ -2399,7 +2556,102 @@
     setToast(ok ? "引文已复制" : "复制失败");
   }
 
-  function syncUrl(query, kind) {
+  function risText(value) {
+    return String(value == null ? "" : value).replace(/\s+/g, " ").trim();
+  }
+
+  function buildRis(items) {
+    return (items || []).map(function (item) {
+      const lines = [];
+      const add = function (tag, value) {
+        const text = risText(value);
+        if (text) lines.push(tag + "  - " + text);
+      };
+      const type = RIS_TYPES[itemKind(item)];
+      add("TY", type);
+      add("TI", item.title);
+      (item.authors || []).forEach(function (author) {
+        add("AU", formatAuthorName(author));
+      });
+      const date = item.publicationDate || "";
+      add("PY", item.year || date.slice(0, 4));
+      add("DA", date.replace(/-/g, "/"));
+      add(type === "JOUR" ? "JO" : "T2", item.journal);
+      add("VL", item.volume);
+      add("IS", item.issue);
+      const pages = String(item.page || "").split(/\s*[-–—]\s*/);
+      add("SP", pages[0]);
+      add("EP", pages[1]);
+      add("DO", item.doi);
+      (item.issns || []).forEach(function (issn) {
+        add("SN", TS.formatIssn(issn) || issn);
+      });
+      add("PB", item.publisher);
+      add("AB", item.abstract);
+      (item.keywords || []).forEach(function (keyword) { add("KW", keyword); });
+      add("UR", item.doi ? TS.doiUrl(item.doi) : item.url);
+      if (item.pmid) add("N1", "PMID: " + item.pmid);
+      if (item.ut) add("N1", "WoS: " + String(item.ut).replace(/^(?:WOS|UT):\s*/i, ""));
+      lines.push("ER  -");
+      return lines.join("\r\n");
+    }).join("\r\n\r\n") + "\r\n";
+  }
+
+  function downloadRis(items, filename) {
+    const text = "\uFEFF" + buildRis(items);
+    const blob = new Blob([text], { type: "application/x-research-info-systems;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename || "title-lens.ris";
+    link.style.display = "none";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(function () { URL.revokeObjectURL(url); }, 1500);
+  }
+
+  function exportRis() {
+    if (state.loading) {
+      setToast("检索中，请稍候再下载。");
+      return;
+    }
+    const items = state.results.length ? getVisibleResults() : [];
+    if (!items.length) {
+      if (state.results.length) setToast("当前筛选没有可下载的文献。");
+      else if (state.query || state.mode === "wos") setToast("没有可下载的文献。");
+      else setToast("先检索论文，或导入 WoS 文件。");
+      return;
+    }
+    downloadRis(items, "title-lens-results.ris");
+    setToast("已下载 " + formatNumber(items.length) + " 条 RIS");
+  }
+
+  function saveZoteroItem(id) {
+    const item = state.results.find(function (entry) { return entry.id === id; });
+    if (!item) return;
+    downloadRis([item], "title-lens-item.ris");
+    setToast("RIS 已下载，可用 Zotero 导入");
+  }
+
+  function countExportableResults() {
+    if (state.loading) return 0;
+    let count = 0;
+    state.results.forEach(function (item) {
+      if (matchesFilters(item)) count += 1;
+    });
+    return count;
+  }
+
+  function updateRisState() {
+    if (!el.risBtn) return;
+    const count = countExportableResults();
+    el.risBtn.classList.toggle("is-empty", !count);
+    el.risBtn.title = count ? "下载当前结果 RIS（" + formatNumber(count) + " 条）" : "暂无可下载的文献";
+    el.risBtn.setAttribute("aria-label", count ? "下载当前结果 RIS" : "暂无可下载的文献");
+  }
+
+  function syncUrl(query, kind, itemId) {
     if (location.protocol === "file:") return;
     try {
       const url = new URL(location.href);
@@ -2407,8 +2659,16 @@
       else url.searchParams.delete("q");
       if (query && kind === "keyword") url.searchParams.set("kind", "keyword");
       else url.searchParams.delete("kind");
-      history.replaceState(null, "", url.toString());
+      if (query && itemId) url.searchParams.set("item", itemId);
+      else url.searchParams.delete("item");
+      const next = url.toString();
+      if (next !== location.href) history.replaceState(null, "", next);
     } catch (_) {}
+  }
+
+  function syncResultUrl(item) {
+    if (state.mode !== "online" || !state.query) return;
+    syncUrl(state.query, state.keywordSearch ? "keyword" : "", item ? item.id : "");
   }
 
   /* ---------------- Dialogs and events ---------------- */
@@ -2542,6 +2802,7 @@
 
     el.importBtn.addEventListener("click", openImportDialog);
     el.refreshBtn.addEventListener("click", refreshPage);
+    el.risBtn.addEventListener("click", exportRis);
     el.privacyBtn.addEventListener("click", openPrivacy);
     el.footerAboutBtn.addEventListener("click", openAbout);
     el.easyScholarStatus.addEventListener("click", openSettings);
@@ -2551,10 +2812,10 @@
     el.clearKeyBtn.addEventListener("click", clearKeyFromSettings);
     if (el.hoverPrefetchToggle) {
       el.hoverPrefetchToggle.addEventListener("change", function () {
-        setEasyScholarHoverPrefetch(el.hoverPrefetchToggle.checked, true);
+        easyScholarSetHoverPrefetch(el.hoverPrefetchToggle.checked, true);
       });
     }
-    loadEasyScholarHoverPrefetch();
+    easyScholarLoadHoverPrefetch();
 
     $(".filter-tabs").addEventListener("click", function (event) {
       const tab = event.target.closest(".filter-tab");
@@ -2580,12 +2841,12 @@
       const card = event.target.closest("[data-result-id]");
       if (!card || (event.relatedTarget && card.contains(event.relatedTarget))) return;
       const item = state.results.find(function (entry) { return entry.id === card.dataset.resultId; });
-      if (item) scheduleEasyScholarHover(item);
+      if (item) easyScholarScheduleHover(item);
     });
     el.resultList.addEventListener("pointerout", function (event) {
       const card = event.target.closest("[data-result-id]");
       if (!card || (event.relatedTarget && card.contains(event.relatedTarget))) return;
-      cancelEasyScholarHover(card.dataset.resultId);
+      easyScholarCancelHover(card.dataset.resultId);
     });
 
     el.resultList.addEventListener("click", function (event) {
@@ -2643,6 +2904,8 @@
       } else if (action.dataset.action === "search-tag") {
         const tag = action.dataset.tag || "";
         if (tag) runOnlineSearch(tag, { keyword: true });
+      } else if (action.dataset.action === "save-zotero") {
+        saveZoteroItem(id);
       } else if (action.dataset.action === "copy-citation") {
         copyCitation(id);
       } else if (action.dataset.action === "open-settings") {
@@ -2651,7 +2914,7 @@
         const item = state.results.find(function (entry) { return entry.id === id; });
         if (item) {
           state.easyScholarCache.delete(TS.normalizeText(item.journal || ""));
-          resetEasyScholarItem(item);
+          easyScholarResetItem(item);
           showDetail(item, { resetScroll: false });
         }
       } else if (action.dataset.action === "load-scimago") {
@@ -2727,11 +2990,15 @@
       }
     });
 
-    window.addEventListener("scroll", scheduleStickyUpdate, { passive: true });
+    window.addEventListener("scroll", function () {
+      scheduleStickyUpdate();
+      if (el.toast && el.toast.classList.contains("is-visible")) positionToast();
+    }, { passive: true });
     window.addEventListener("resize", function () {
       if (!window.matchMedia("(max-width: 900px)").matches) document.body.classList.remove("detail-open");
       updateStickyMetrics();
       scheduleStickyUpdate();
+      if (el.toast && el.toast.classList.contains("is-visible")) positionToast();
     });
     window.addEventListener("load", function () {
       updateStickyMetrics();
@@ -2753,6 +3020,7 @@
     const params = new URLSearchParams(location.search);
     const initial = (params.get("q") || "").trim();
     const initialKind = params.get("kind");
+    const initialItem = (params.get("item") || "").trim();
     renderStart();
     updateStickyMetrics();
     updateStickyState();
@@ -2760,7 +3028,7 @@
     if (initial) {
       el.queryInput.value = initial;
       el.clearBtn.hidden = false;
-      runOnlineSearch(initial, { keyword: initialKind === "keyword" });
+      runOnlineSearch(initial, { keyword: initialKind === "keyword", preferredId: initialItem });
     }
   }
 

@@ -2,6 +2,8 @@
 
 按标题查找论文，查看作者、发表日期、开放获取信息和期刊指标。纯静态页面，可直接部署在 GitHub Pages。
 
+在线使用：[https://lens.1deal.cc/](https://lens.1deal.cc/)
+
 ## 功能
 
 - 标题模糊检索与 DOI 精确检索。

@@ -4,9 +4,69 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f7f6f2">
-  <meta name="description" content="题名镜：按标题查找论文、作者、发表信息和开放获取状态。">
-  <title>题名镜 · 论文检索</title>
+  <meta name="description" content="题名镜（Title Lens）是免费、免登录的论文检索工具：按标题或 DOI 查询作者、摘要、开放获取状态与期刊指标，支持 WoS 导入、Zotero Connector 与 RIS 导出。">
+  <meta name="robots" content="index,follow,max-image-preview:large">
+  <meta name="google-site-verification" content="_zzasHjOB6teD0o6fMLYVB15qvCf2_xjsY12w7HEaF4">
+  <title>题名镜 · 论文标题检索与期刊指标</title>
   <link rel="canonical" href="https://lens.1deal.cc/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="题名镜 · Title Lens">
+  <meta property="og:locale" content="zh_CN">
+  <meta property="og:title" content="题名镜 · Title Lens｜论文标题检索与期刊指标">
+  <meta property="og:description" content="免费、免登录的论文检索工具：按标题或 DOI 查询作者、摘要、开放获取与期刊指标，支持 WoS 导入、Zotero Connector 与 RIS 导出。">
+  <meta property="og:url" content="https://lens.1deal.cc/">
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="题名镜 · Title Lens｜论文标题检索与期刊指标">
+  <meta name="twitter:description" content="免费、免登录的论文检索工具：按标题或 DOI 查询作者、摘要、开放获取与期刊指标，支持 WoS 导入、Zotero Connector 与 RIS 导出。">
+  <script>
+    (function () {
+      var zh = /^zh/i.test(navigator.language || "");
+      window.__LENS_ZH__ = zh;
+      document.title = zh
+        ? "题名镜 · 论文标题检索与期刊指标"
+        : "Title Lens · Paper Title Search and Journal Metrics";
+    })();
+  </script>
+  <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@graph": [
+        {
+          "@type": "WebSite",
+          "@id": "https://lens.1deal.cc/#website",
+          "url": "https://lens.1deal.cc/",
+          "name": "题名镜 · Title Lens",
+          "inLanguage": "zh-CN"
+        },
+        {
+          "@type": "WebApplication",
+          "@id": "https://lens.1deal.cc/#app",
+          "name": "题名镜 · Title Lens",
+          "alternateName": "Title Lens",
+          "url": "https://lens.1deal.cc/",
+          "description": "免费、免登录的论文检索工具：按标题或 DOI 查询作者、摘要、开放获取状态与期刊指标，支持 WoS 导入、Zotero Connector 与 RIS 导出。",
+          "applicationCategory": "ReferenceApplication",
+          "operatingSystem": "Any",
+          "browserRequirements": "Requires JavaScript",
+          "inLanguage": "zh-CN",
+          "isAccessibleForFree": true,
+          "offers": {
+            "@type": "Offer",
+            "price": "0",
+            "priceCurrency": "CNY"
+          },
+          "sameAs": ["https://github.com/Fuxfantx/Lens"],
+          "featureList": [
+            "标题与 DOI 检索",
+            "开放获取与期刊指标",
+            "Web of Science 文件导入",
+            "Zotero Connector 保存",
+            "RIS 导出"
+          ]
+        }
+      ]
+    }
+  </script>
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link rel="stylesheet" href="assets/styles.css">
   <script src="assets/core.js" defer></script>
@@ -145,11 +205,11 @@
     <div class="footer-inner">
       <span class="footer-copy">Copyright © 2026 Title Lens Authors.</span>
       <div class="footer-actions">
-        <button class="footer-link" id="privacyBtn" type="button">隐私</button>
+        <button class="footer-link" id="privacyBtn" type="button" aria-label="题名镜隐私说明" title="题名镜隐私说明">隐私</button>
         <a class="footer-github" href="https://github.com/Fuxfantx/Lens" target="_blank" rel="noopener noreferrer" aria-label="GitHub 项目主页" title="GitHub 项目主页">
           <svg class="icon" aria-hidden="true"><use href="#i-github"></use></svg>
         </a>
-        <button class="footer-link" id="footerAboutBtn" type="button">说明</button>
+        <button class="footer-link" id="footerAboutBtn" type="button" aria-label="题名镜使用说明" title="题名镜使用说明">说明</button>
       </div>
     </div>
   </footer>
@@ -210,8 +270,19 @@
       </button>
     </div>
     <div class="modal-body prose">
-      <p>题名镜用于按标题查找论文，整理作者、发表日期和开放获取信息。结果来自公开数据源，可能不完整或有误差。</p>
-      <p>easyScholar 指标需要你自己的 Key；SJR 数据首次加载约 11 MB，只缓存在本机。WoS 文件不会上传。</p>
+      <p>题名镜（Title Lens）是一个免费、免登录的论文检索工具。输入标题或 DOI 后，可查看作者、机构、摘要、发表日期、开放获取状态和期刊指标。</p>
+      <h3>能做什么</h3>
+      <ul>
+        <li>按标题模糊检索，或按 DOI 精确检索。</li>
+        <li>导入 Web of Science 导出文件，在本地筛选和查看记录。</li>
+        <li>通过 Zotero Connector 保存当前论文，或下载单篇、批量 RIS。</li>
+      </ul>
+      <h3>数据与指标</h3>
+      <p>题录来自 Crossref、OpenAlex、DOAJ、Europe PMC 和 Wikidata。SCImago 的 SJR 数据首次加载约 11 MB，只缓存在本机。</p>
+      <p>easyScholar 指标需要你自己的 Key；easyScholar 和 SJR 都是期刊级指标，不是文章级结论。</p>
+      <h3>边界</h3>
+      <p>结果可能存在缺漏、延迟或匹配错误。题名镜不是 Web of Science、CSSCI、CSCD、EI 或任何数据库的官方检索界面。</p>
+      <p>更多：<a href="https://github.com/Fuxfantx/Lens" target="_blank" rel="noopener noreferrer">GitHub 项目</a> · <a href="https://github.com/Fuxfantx/Lens#readme" target="_blank" rel="noopener noreferrer">使用说明</a> · <a href="https://github.com/Fuxfantx/Lens/blob/Dev/SOURCES.md" target="_blank" rel="noopener noreferrer">数据来源</a></p>
     </div>
   </dialog>
 
@@ -243,6 +314,14 @@
         <li>当前检索词和选中条目会写入地址栏（<code>q</code>、<code>kind</code>、<code>item</code>），便于刷新或分享；筛选和排序状态只保存在页面内存中。</li>
       </ul>
       <p>清除站点数据会一并删除本机保存的 Key、开关状态和缓存。</p>
+      <h3>为什么没有账号和统计</h3>
+      <p>题名镜不需要登录，也不加载第三方访问统计脚本。只有在你主动检索、打开论文、加载 SJR 或配置 Key 时，浏览器才会请求上述服务。</p>
+      <h3>你可以怎么做</h3>
+      <ul>
+        <li>不配置 easyScholar Key，也可以使用检索、WoS 导入和 RIS 导出。</li>
+        <li>关闭“悬停预加载”，可避免鼠标悬停时提前请求期刊指标。</li>
+        <li>使用浏览器的站点数据清理功能，可删除本机保存的 Key、开关和缓存。</li>
+      </ul>
       <h3>联系</h3>
       <p>项目地址：<a href="https://github.com/Fuxfantx/Lens" target="_blank" rel="noopener noreferrer">https://github.com/Fuxfantx/Lens</a></p>
     </div>

@@ -14,7 +14,13 @@
 
   const MAX_RENDERED_RESULTS = 120;
   const MAX_IMPORT_BYTES = 25 * 1024 * 1024;
-  const DEFAULT_TITLE = "题名镜 · 论文检索";
+  const IS_ZH_UI = typeof window.__LENS_ZH__ === "boolean"
+    ? window.__LENS_ZH__
+    : /^zh/i.test(navigator.language || "");
+  const SITE_NAME = IS_ZH_UI ? "题名镜" : "Title Lens";
+  const DEFAULT_TITLE = IS_ZH_UI
+    ? "题名镜 · 论文标题检索与期刊指标"
+    : "Title Lens · Paper Title Search and Journal Metrics";
   const CREDENTIAL_KEY = "tl.credential.v1";
   const CREDENTIAL_DB = "tl-secure";
   const CREDENTIAL_STORE = "keys";
@@ -1922,7 +1928,7 @@
     removeZoteroMeta();
     zoteroMetaActive = true;
     zoteroMetaSignature = signature;
-    document.title = item.title ? item.title + " · 题名镜" : DEFAULT_TITLE;
+    document.title = item.title ? item.title + " · " + SITE_NAME : DEFAULT_TITLE;
 
     addZoteroMeta("citation_title", item.title);
     (item.authors || []).slice(0, 100).forEach(function (author) {

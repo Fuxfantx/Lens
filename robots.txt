@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://lens.1deal.cc/sitemap.xml

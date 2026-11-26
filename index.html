@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f7f6f2">
+  <meta name="description" content="题名镜：按标题查找论文、作者、发表信息和开放获取状态。">
+  <title>题名镜 · 论文检索</title>
+  <link rel="canonical" href="https://lens.1deal.cc/">
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="stylesheet" href="assets/styles.css">
+  <script src="assets/core.js" defer></script>
+  <script src="assets/app.js" defer></script>
+</head>
+<body>
+  <svg class="svg-sprite" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.75"></circle><path d="m16 16 4.2 4.2"></path></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h13"></path><path d="m13 6 6 6-6 6"></path></symbol>
+    <symbol id="i-external" viewBox="0 0 24 24"><path d="M14 4h6v6"></path><path d="M20 4 10 14"></path><path d="M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"></path></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4"></path><path d="m7 9 5-5 5 5"></path><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"></path></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12"></path><path d="M18 6 6 18"></path></symbol>
+    <symbol id="i-mail" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"></rect><path d="m3.5 6.5 8.5 6 8.5-6"></path></symbol>
+    <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"></rect><path d="M16 3v4M8 3v4M3 11h18"></path><path d="M8 15h.01M12 15h.01M16 15h.01M8 18h.01M12 18h.01"></path></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="1.5"></rect><path d="M15 9V5.5A1.5 1.5 0 0 0 13.5 4h-9A1.5 1.5 0 0 0 3 5.5v9A1.5 1.5 0 0 0 4.5 16H9"></path></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M7 3h7l4 4v14H7z"></path><path d="M14 3v5h5"></path><path d="M10 13h5M10 17h5"></path></symbol>
+    <symbol id="i-github" viewBox="0 0 24 24"><path d="M12 .7a11.3 11.3 0 0 0-3.6 22c.56.1.77-.24.77-.53v-2.1c-3.13.68-3.79-1.34-3.79-1.34-.51-1.3-1.25-1.65-1.25-1.65-1.02-.7.08-.69.08-.69 1.13.08 1.73 1.16 1.73 1.16 1 1.72 2.63 1.22 3.27.93.1-.72.39-1.22.71-1.5-2.5-.28-5.13-1.25-5.13-5.57 0-1.23.44-2.24 1.16-3.03-.12-.29-.5-1.44.11-3 0 0 .95-.3 3.1 1.16a10.8 10.8 0 0 1 5.64 0c2.15-1.46 3.1-1.16 3.1-1.16.61 1.56.23 2.71.11 3 .72.79 1.16 1.8 1.16 3.03 0 4.33-2.64 5.29-5.15 5.56.4.35.76 1.03.76 2.08v3.09c0 .29.2.64.78.53A11.3 11.3 0 0 0 12 .7z"></path></symbol>
+  </svg>
+
+  <a class="skip-link" href="#main">跳到主要内容</a>
+
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="./" aria-label="题名镜首页">
+        <span class="brand-mark" aria-hidden="true">题</span>
+        <span class="brand-name">题名镜</span>
+      </a>
+      <div class="top-actions">
+        <button class="status-btn" id="easyScholarStatus" type="button" aria-label="EasyScholar 设置" title="EasyScholar 设置">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span>EasyScholar</span>
+        </button>
+        <button class="icon-text-btn" id="importBtn" type="button" aria-label="导入 Web of Science 文件">
+          <svg class="icon" aria-hidden="true"><use href="#i-upload"></use></svg>
+          <span>WoS</span>
+        </button>
+        <button class="icon-btn" id="refreshBtn" type="button" aria-label="刷新" title="刷新">
+          <svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main" tabindex="-1">
+    <section class="intro" aria-labelledby="introTitle">
+      <span class="hero-mark" aria-hidden="true">题</span>
+      <h1 id="introTitle">题名镜</h1>
+      <p>按标题查找论文，查看作者、发表日期、开放获取信息和期刊指标</p>
+    </section>
+
+    <div class="search-sticky" id="searchSticky">
+      <div class="search-sticky-inner">
+        <form class="search-form" id="searchForm" role="search" autocomplete="off">
+          <svg class="search-icon icon" aria-hidden="true"><use href="#i-search"></use></svg>
+          <label class="sr-only" for="queryInput">论文标题</label>
+          <input id="queryInput" name="q" type="search" spellcheck="false" autocomplete="off"
+                 placeholder="输入论文标题">
+          <button class="clear-btn" id="clearBtn" type="button" aria-label="清空标题" hidden>
+            <svg class="icon" aria-hidden="true"><use href="#i-close"></use></svg>
+          </button>
+          <button class="search-submit" id="searchBtn" type="submit" aria-label="检索">
+            <span id="searchBtnText">检索</span>
+            <svg class="icon" aria-hidden="true"><use href="#i-arrow"></use></svg>
+          </button>
+        </form>
+      </div>
+    </div>
+
+    <section class="workspace" id="workspace" aria-label="检索结果与论文详情">
+      <div class="results-column">
+        <header class="results-head">
+          <h2 id="resultsTitle">示例</h2>
+          <span class="result-count" id="resultCount" aria-live="polite"></span>
+        </header>
+
+        <div class="import-banner" id="importBanner" hidden>
+          <span><svg class="icon" aria-hidden="true"><use href="#i-file"></use></svg><b>WoS</b><span id="importMeta"></span></span>
+          <button class="text-action" id="clearImportBtn" type="button">退出</button>
+        </div>
+
+        <div class="filter-bar" id="filterBar" hidden>
+          <div class="filter-tabs" role="group" aria-label="按开放获取筛选">
+            <button class="filter-tab is-active" data-filter="all" type="button">全部</button>
+            <button class="filter-tab" data-filter="oa" type="button">开放获取</button>
+            <button class="filter-tab" data-filter="doaj" type="button">DOAJ</button>
+          </div>
+          <div class="filter-tools">
+            <label class="sort-control">
+              <select id="yearSelect" aria-label="按年份筛选">
+                <option value="all">年份</option>
+              </select>
+              <svg class="icon" aria-hidden="true"><use href="#i-arrow"></use></svg>
+            </label>
+            <label class="sort-control">
+              <select id="typeSelect" aria-label="按文献类型筛选">
+                <option value="all">类型</option>
+                <option value="journal">期刊</option>
+                <option value="proceedings">会议</option>
+                <option value="other">其他</option>
+              </select>
+              <svg class="icon" aria-hidden="true"><use href="#i-arrow"></use></svg>
+            </label>
+            <label class="sort-control">
+              <select id="sortSelect" aria-label="排序">
+                <option value="relevance">相关</option>
+                <option value="cited">被引</option>
+                <option value="year">年份</option>
+              </select>
+              <svg class="icon" aria-hidden="true"><use href="#i-arrow"></use></svg>
+            </label>
+          </div>
+        </div>
+
+        <div id="resultList" class="result-list" aria-busy="false"></div>
+      </div>
+
+      <aside class="detail-column" id="detailColumn" hidden>
+        <div class="mobile-detail-head">
+          <button class="mobile-detail-back" id="closeDetailBtn" type="button">
+            <svg class="icon" aria-hidden="true"><use href="#i-arrow"></use></svg>
+            返回
+          </button>
+        </div>
+        <div id="detailPanel" class="detail-panel"></div>
+      </aside>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <span class="footer-copy">Copyright © 2026 Title Lens Authors</span>
+      <div class="footer-actions">
+        <a class="footer-github" href="https://github.com/Fuxfantx/Lens" target="_blank" rel="noopener noreferrer" aria-label="GitHub 项目主页" title="GitHub 项目主页">
+          <svg class="icon" aria-hidden="true"><use href="#i-github"></use></svg>
+        </a>
+        <button class="footer-link" id="privacyBtn" type="button">隐私</button>
+        <button class="footer-link" id="footerAboutBtn" type="button">说明</button>
+      </div>
+    </div>
+  </footer>
+
+  <dialog class="modal" id="importDialog" aria-labelledby="importTitle">
+    <div class="modal-head">
+      <h2 id="importTitle">导入 WoS</h2>
+      <button class="icon-btn" type="button" data-close-dialog aria-label="关闭">
+        <svg class="icon" aria-hidden="true"><use href="#i-close"></use></svg>
+      </button>
+    </div>
+    <div class="modal-body">
+      <div class="drop-zone" id="dropZone" tabindex="0" role="button" aria-label="选择或拖入 WoS 文件">
+        <svg class="icon" aria-hidden="true"><use href="#i-upload"></use></svg>
+        <strong>拖入 WoS 导出文件</strong>
+        <span>或点击选择文件</span>
+        <input type="file" id="wosFileInput" accept=".txt,.text,text/plain" hidden>
+      </div>
+      <div class="import-status" id="importStatus" hidden></div>
+      <p class="modal-note">文件只在本地读取。</p>
+    </div>
+  </dialog>
+
+  <dialog class="modal" id="settingsDialog" aria-labelledby="settingsTitle">
+    <div class="modal-head">
+      <h2 id="settingsTitle">EasyScholar</h2>
+      <button class="icon-btn" type="button" data-close-dialog aria-label="关闭">
+        <svg class="icon" aria-hidden="true"><use href="#i-close"></use></svg>
+      </button>
+    </div>
+    <div class="modal-body">
+      <p class="settings-intro">填入你自己的 Secret Key，选中论文时查询期刊指标。</p>
+      <div class="key-row">
+        <input id="easyScholarKeyInput" type="password" autocomplete="new-password" spellcheck="false"
+               placeholder="Secret Key" aria-label="Secret Key">
+        <button class="key-save" id="saveKeyBtn" type="button">保存</button>
+      </div>
+      <div class="key-status" id="keyStatus" role="status" hidden></div>
+      <div class="key-actions">
+        <button class="text-action" id="clearKeyBtn" type="button">清除</button>
+        <a class="text-action" href="https://www.easyscholar.cc/console/user/open" target="_blank" rel="noopener noreferrer">获取 Key</a>
+        <label class="key-option">
+          <input id="hoverPrefetchToggle" type="checkbox" checked>
+          <span>悬停预加载</span>
+        </label>
+        <span class="modal-note key-note">仅保存在本机；查询时会出现在 easyScholar 的网络请求中。</span>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog class="modal" id="aboutDialog" aria-labelledby="aboutTitle">
+    <div class="modal-head">
+      <h2 id="aboutTitle">说明</h2>
+      <button class="icon-btn" type="button" data-close-dialog aria-label="关闭">
+        <svg class="icon" aria-hidden="true"><use href="#i-close"></use></svg>
+      </button>
+    </div>
+    <div class="modal-body prose">
+      <p>题名镜用于按标题查找论文，整理作者、发表日期和开放获取信息。结果来自公开数据源，可能不完整或有误差。</p>
+      <p>期刊指标需要你自己的 easyScholar Key。SJR 数据首次加载约 11 MB，只缓存在本机。WoS 文件不会上传。</p>
+    </div>
+  </dialog>
+
+  <dialog class="modal" id="privacyDialog" aria-labelledby="privacyTitle">
+    <div class="modal-head">
+      <h2 id="privacyTitle">隐私</h2>
+      <button class="icon-btn" type="button" data-close-dialog aria-label="关闭">
+        <svg class="icon" aria-hidden="true"><use href="#i-close"></use></svg>
+      </button>
+    </div>
+    <div class="modal-body prose" id="privacyContent">
+      <p>题名镜是纯静态页面，没有账号系统、后端服务、广告或访问统计。</p>
+      <h3>会向外部服务发送什么</h3>
+      <ul>
+        <li>Crossref / OpenAlex：检索标题、DOI 或关键词。</li>
+        <li>DOAJ：期刊 ISSN。</li>
+        <li>Europe PMC：论文 DOI。</li>
+        <li>Wikidata：论文 DOI 或期刊 ISSN。</li>
+        <li>easyScholar：期刊名称和你的 Secret Key（仅在你配置 Key，并打开或悬停论文时）。</li>
+        <li>SCImago：从公开 GitHub 镜像下载 CSV 文件；请求会发往 GitHub。</li>
+        <li>WoS 导出文件：只在浏览器内存中读取，不上传。</li>
+      </ul>
+      <p>这些外部服务可能记录请求。它们各自的隐私政策和条款适用，本站无法控制。</p>
+      <h3>本机保存什么</h3>
+      <ul>
+        <li>easyScholar Key：以加密形式保存在浏览器的 localStorage，解密密钥保存在 IndexedDB。保存后页面不会再次显示 Key。</li>
+        <li>悬停预加载开关：仅将开关状态保存在 localStorage。</li>
+        <li>SCImago 数据：可能缓存在浏览器的 IndexedDB 中，用于避免重复下载。</li>
+        <li>当前检索、筛选和排序状态只保存在页面内存中；刷新后重新检索。</li>
+      </ul>
+      <p>清除站点数据会一并删除本机保存的 Key、开关状态和缓存。</p>
+      <h3>安全边界</h3>
+      <p>easyScholar 的查询接口只支持 GET，Key 会出现在发往 easyScholar 的网络请求 URL 中。开发者工具、浏览器扩展、恶意脚本或能够读取本机浏览器数据的人，仍可能取得 Key。这里只能提高随手查看的门槛，不能提供绝对保密。</p>
+      <p>请使用自己的 Key，不要在公开 Issue、截图或共享设备中暴露它。</p>
+      <h3>联系</h3>
+      <p>项目地址：<a href="https://github.com/Fuxfantx/Lens" target="_blank" rel="noopener noreferrer">https://github.com/Fuxfantx/Lens</a></p>
+    </div>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <noscript><div class="noscript">此页面需要 JavaScript。</div></noscript>
+</body>
+</html>
